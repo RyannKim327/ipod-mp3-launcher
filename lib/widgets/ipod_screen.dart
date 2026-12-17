@@ -148,6 +148,9 @@ class _IpodScreenState extends State<IpodScreen> {
                       )
                     : ListView.builder(
                         controller: _scrollController,
+                        // Navigation is click-wheel driven; keep the list from
+                        // being dragged/swiped manually.
+                        physics: const NeverScrollableScrollPhysics(),
                         padding: const EdgeInsets.symmetric(vertical: _listPadding),
                         itemExtent: _itemExtent,
                         itemCount: widget.items.length,

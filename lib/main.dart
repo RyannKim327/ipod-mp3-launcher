@@ -9,6 +9,8 @@ import 'screens/home_screen.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+
   // Keep the launcher shell on screen even if a build error occurs.
   ErrorWidget.builder = (details) {
     return Material(

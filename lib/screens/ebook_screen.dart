@@ -9,6 +9,7 @@ import '../core/settings/app_settings.dart';
 import '../core/theme/app_theme.dart';
 import '../models/menu_item.dart';
 import '../services/ebook_service.dart';
+import 'ebook_download_screen.dart';
 import '../widgets/ipod_layout.dart';
 import '../widgets/click_wheel.dart';
 
@@ -64,8 +65,8 @@ class _EbookScreenState extends State<EbookScreen> {
   }
 
   int get _itemCount {
-    // actions: Refresh, Import, Open Folder Info, then books
-    final base = 3;
+    // actions: Refresh, Import, Download, Open Folder Info, then books
+    final base = 4;
     return base + (_books.isEmpty ? 1 : _books.length);
   }
 
@@ -73,6 +74,7 @@ class _EbookScreenState extends State<EbookScreen> {
     final items = <MenuItem>[
       const MenuItem(id: 'refresh', label: 'Refresh library'),
       const MenuItem(id: 'import', label: 'Import ebook'),
+      const MenuItem(id: 'download', label: 'Download ebook'),
       MenuItem(id: 'folder', label: 'Folder: mpop/ipod/ebook'),
     ];
     if (_loading) {
@@ -142,13 +144,32 @@ class _EbookScreenState extends State<EbookScreen> {
     }
     if (idx == 2) {
       if (!mounted) return;
+      final downloaded = await Navigator.of(context).push<EbookItem>(
+        PageRouteBuilder<EbookItem>(
+          pageBuilder: (context, animation, secondaryAnimation) =>
+              const EbookDownloadScreen(),
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+        ),
+      );
+      if (downloaded != null && mounted) {
+        await _load();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Downloaded ${downloaded.name}')),
+        );
+      }
+      return;
+    }
+    if (idx == 3) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Folder: $_folderPath')),
       );
       return;
     }
 
-    final bookIndex = idx - 3;
+    final bookIndex = idx - 4;
     if (_books.isEmpty) {
       await _load();
       return;
@@ -532,10 +553,31 @@ class PdfReaderScreen extends StatefulWidget {
 }
 
 class _PdfReaderScreenState extends State<PdfReaderScreen> {
+  PDFViewController? _leftController;
+  PDFViewController? _rightController;
   int _pages = 0;
   int _current = 0;
-  bool _ready = false;
+  int _syncToken = 0;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    // Two-page spreads are only useful in landscape.
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+  }
+
+  @override
+  void dispose() {
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+    ]);
+    super.dispose();
+  }
 
   void _tick() {
     final settings = AppSettingsScope.of(context);
@@ -543,24 +585,129 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
     settings.triggerFeedback();
   }
 
+  bool get _hasRightPage => _pages > 0 && _current + 1 < _pages;
+
+  int get _maxSpreadStart {
+    if (_pages <= 2) return 0;
+    return ((_pages - 1) ~/ 2) * 2;
+  }
+
+  void _onRender(int? pages) {
+    if (pages == null || pages <= 0) return;
+    if (pages != _pages && mounted) {
+      setState(() => _pages = pages);
+      _syncPages();
+    }
+  }
+
+  void _onLeftCreated(PDFViewController controller) {
+    _leftController = controller;
+    _syncPages();
+  }
+
+  void _onRightCreated(PDFViewController controller) {
+    _rightController = controller;
+    _syncPages();
+  }
+
+  Future<void> _syncPages() async {
+    if (_pages <= 0) return;
+    final token = ++_syncToken;
+    final leftPage = _current;
+    final rightPage = _current + 1;
+
+    try {
+      await _leftController?.setPage(leftPage);
+      if (!mounted || token != _syncToken) return;
+      if (rightPage < _pages) {
+        await _rightController?.setPage(rightPage);
+      }
+    } catch (_) {
+      if (mounted && token == _syncToken) {
+        setState(() => _error = 'Could not change PDF page.');
+      }
+    }
+  }
+
+  Future<void> _changeSpread(int direction) async {
+    _tick();
+    if (_pages <= 0) return;
+    final next = (_current + (direction * 2)).clamp(0, _maxSpreadStart).toInt();
+    if (next == _current) return;
+    setState(() => _current = next);
+    await _syncPages();
+  }
+
+  Widget _pdfPage({
+    required bool left,
+    required AppPalette p,
+  }) {
+    if (!left && !_hasRightPage) {
+      return Container(
+        color: p.screenBackground,
+        alignment: Alignment.center,
+        child: Text(
+          '—',
+          style: TextStyle(
+            color: p.screenText.withValues(alpha: 0.35),
+            fontFamily: 'monospace',
+            fontSize: 24,
+          ),
+        ),
+      );
+    }
+
+    return PDFView(
+      key: ValueKey(left ? 'pdf-left-page' : 'pdf-right-page'),
+      filePath: widget.book.path,
+      defaultPage: left ? 0 : 1,
+      enableSwipe: false,
+      swipeHorizontal: false,
+      autoSpacing: true,
+      pageFling: false,
+      pageSnap: false,
+      fitEachPage: true,
+      fitPolicy: FitPolicy.BOTH,
+      onRender: _onRender,
+      onError: (error) {
+        if (mounted) setState(() => _error = 'Could not open PDF.');
+      },
+      onPageError: (page, error) {
+        if (mounted) setState(() => _error = 'PDF page error.');
+      },
+      onViewCreated: left ? _onLeftCreated : _onRightCreated,
+      onPageChanged: (page, total) {
+        if (total != null && total > 0 && total != _pages && mounted) {
+          setState(() => _pages = total);
+        }
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = AppSettingsScope.of(context);
     final p = settings.palette;
+    final pageStart = _pages == 0 ? 0 : _current + 1;
+    final pageEnd = _pages == 0
+        ? 0
+        : (_current + 2 <= _pages ? _current + 2 : _pages);
+    final pageLabel = _pages == 0
+        ? widget.book.name
+        : '${widget.book.name}  $pageStart-$pageEnd/$_pages';
 
-    // For PDF we keep the same outer shell proportions manually so it feels static.
     return Scaffold(
       backgroundColor: p.deviceBody,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
+            constraints: const BoxConstraints(maxWidth: 1000),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
               child: Column(
                 children: [
                   Expanded(
-                    flex: 5,
+                    flex: 7,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       child: Container(
@@ -577,7 +724,7 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                               color: p.screenBackground,
                               child: Text(
-                                _ready ? '${widget.book.name}  ${_current + 1}/$_pages' : widget.book.name,
+                                pageLabel,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 textAlign: TextAlign.center,
@@ -597,40 +744,24 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
                                         padding: const EdgeInsets.all(12),
                                         child: Text(
                                           _error!,
-                                          style: TextStyle(color: p.screenText, fontFamily: 'monospace', fontSize: 12),
+                                          style: TextStyle(
+                                            color: p.screenText,
+                                            fontFamily: 'monospace',
+                                            fontSize: 12,
+                                          ),
                                           textAlign: TextAlign.center,
                                         ),
                                       ),
                                     )
-                                  : PDFView(
-                                      filePath: widget.book.path,
-                                      enableSwipe: true,
-                                      swipeHorizontal: false,
-                                      autoSpacing: true,
-                                      pageFling: true,
-                                      onRender: (pages) {
-                                        setState(() {
-                                          _pages = pages ?? 0;
-                                          _ready = true;
-                                        });
-                                      },
-                                      onError: (error) {
-                                        setState(() {
-                                          _error = 'Could not open PDF.';
-                                        });
-                                      },
-                                      onPageError: (page, error) {
-                                        setState(() {
-                                          _error = 'PDF page error.';
-                                        });
-                                      },
-                                      onViewCreated: (controller) {},
-                                      onPageChanged: (page, total) {
-                                        setState(() {
-                                          _current = page ?? 0;
-                                          _pages = total ?? _pages;
-                                        });
-                                      },
+                                  : Row(
+                                      children: [
+                                        Expanded(child: _pdfPage(left: true, p: p)),
+                                        Container(
+                                          width: 2,
+                                          color: p.screenText.withValues(alpha: 0.25),
+                                        ),
+                                        Expanded(child: _pdfPage(left: false, p: p)),
+                                      ],
                                     ),
                             ),
                           ],
@@ -638,35 +769,33 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 28),
+                  const SizedBox(height: 12),
                   Expanded(
-                    flex: 5,
+                    flex: 3,
                     child: Center(
                       child: LayoutBuilder(
                         builder: (context, constraints) {
                           final size = constraints.maxWidth < constraints.maxHeight
                               ? constraints.maxWidth
                               : constraints.maxHeight;
-                          // Use the shared ClickWheel via IpodLayout-like manual build would duplicate;
-                          // simpler to show a basic back control using the wheel.
                           return ClickWheel(
                             palette: p,
-                            size: size.clamp(200.0, 320.0),
-                            onRotate: (_) {},
-                            onSelect: () {
-                              _tick();
-                              Navigator.of(context).maybePop();
+                            size: size.clamp(130.0, 220.0),
+                            onRotate: (delta) {
+                              if (delta > 0) {
+                                _changeSpread(1);
+                              } else if (delta < 0) {
+                                _changeSpread(-1);
+                              }
                             },
+                            onSelect: () => _changeSpread(1),
                             onMenu: () {
                               _tick();
                               Navigator.of(context).maybePop();
                             },
-                            onNext: () {},
-                            onPrevious: () {},
-                            onPlayPause: () {
-                              _tick();
-                              Navigator.of(context).maybePop();
-                            },
+                            onNext: () => _changeSpread(1),
+                            onPrevious: () => _changeSpread(-1),
+                            onPlayPause: () => _changeSpread(1),
                           );
                         },
                       ),
@@ -681,7 +810,6 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
     );
   }
 }
-
 
 class EpubInfoScreen extends StatefulWidget {
   const EpubInfoScreen({super.key, required this.book});
