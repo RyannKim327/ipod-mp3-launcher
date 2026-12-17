@@ -6,7 +6,7 @@ import '../core/theme/app_theme.dart';
 import '../models/menu_item.dart';
 
 /// The rectangular LCD-style screen showing a menu list.
-class IpodScreen extends StatelessWidget {
+class IpodScreen extends StatefulWidget {
   const IpodScreen({
     super.key,
     required this.palette,
@@ -25,8 +25,75 @@ class IpodScreen extends StatelessWidget {
   final double wallpaperOpacity;
 
   @override
+  State<IpodScreen> createState() => _IpodScreenState();
+}
+
+class _IpodScreenState extends State<IpodScreen> {
+  final ScrollController _scrollController = ScrollController();
+
+  static const double _itemExtent = 30.0;
+  static const double _listPadding = 4.0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ensureSelectedVisible());
+  }
+
+  @override
+  void didUpdateWidget(covariant IpodScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedIndex != widget.selectedIndex ||
+        oldWidget.items.length != widget.items.length ||
+        oldWidget.title != widget.title) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _ensureSelectedVisible());
+    }
+  }
+
+  void _ensureSelectedVisible() {
+    if (!mounted || !_scrollController.hasClients) return;
+    if (widget.items.isEmpty) return;
+
+    final maxIndex = widget.items.length - 1;
+    final index = widget.selectedIndex.clamp(0, maxIndex);
+    final position = _scrollController.position;
+    final viewport = position.viewportDimension;
+    final maxScroll = position.maxScrollExtent;
+
+    final itemTop = _listPadding + (index * _itemExtent);
+    final itemBottom = itemTop + _itemExtent;
+
+    // Keep a small lookahead so the next couple of items are visible when possible.
+    final lookahead = _itemExtent * 2;
+    final visibleTop = position.pixels;
+    final visibleBottom = position.pixels + viewport;
+
+    double target = position.pixels;
+    if (itemTop < visibleTop + _listPadding) {
+      // Scrolling up: keep selected near top.
+      target = itemTop - _listPadding;
+    } else if (itemBottom + lookahead > visibleBottom - _listPadding) {
+      // Scrolling down: keep room for the next items below selection.
+      target = itemBottom + lookahead - viewport + _listPadding;
+      // But never scroll past the point needed to reveal the selected item itself.
+      final minTargetForItem = itemBottom - viewport + _listPadding;
+      if (target < minTargetForItem) target = minTargetForItem;
+    } else {
+      return;
+    }
+
+    _scrollController.jumpTo(target.clamp(0.0, maxScroll));
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final p = palette;
+    final p = widget.palette;
     final onBg = readableTextFor(p.screenBackground);
 
     return Container(
@@ -41,12 +108,12 @@ class IpodScreen extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Stack(
         children: [
-          if (wallpaper != null)
+          if (widget.wallpaper != null)
             Positioned.fill(
               child: Opacity(
-                opacity: wallpaperOpacity.clamp(0.0, 1.0),
+                opacity: widget.wallpaperOpacity.clamp(0.0, 1.0),
                 child: Image(
-                  image: wallpaper!,
+                  image: widget.wallpaper!,
                   fit: BoxFit.cover,
                   filterQuality: FilterQuality.none,
                 ),
@@ -61,14 +128,14 @@ class IpodScreen extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _Header(title: title, palette: p, textColor: onBg),
+              _Header(title: widget.title, palette: p, textColor: onBg),
               Divider(
                 height: 1,
                 thickness: 1,
                 color: onBg.withValues(alpha: 0.35),
               ),
               Expanded(
-                child: items.isEmpty
+                child: widget.items.isEmpty
                     ? Center(
                         child: Text(
                           'No items',
@@ -80,11 +147,13 @@ class IpodScreen extends StatelessWidget {
                         ),
                       )
                     : ListView.builder(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        itemCount: items.length,
+                        controller: _scrollController,
+                        padding: const EdgeInsets.symmetric(vertical: _listPadding),
+                        itemExtent: _itemExtent,
+                        itemCount: widget.items.length,
                         itemBuilder: (context, index) {
-                          final item = items[index];
-                          final selected = index == selectedIndex;
+                          final item = widget.items[index];
+                          final selected = index == widget.selectedIndex;
                           return _MenuRow(
                             label: item.label,
                             selected: selected,

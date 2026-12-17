@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/settings/app_settings.dart';
@@ -29,16 +30,42 @@ Future<void> main() async {
     );
   };
 
-  // Full-screen launcher experience: hide system status bar and navigation bar.
-  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-    DeviceOrientation.portraitDown,
-  ]);
+  try {
+    await JustAudioBackground.init(
+      androidNotificationChannelId: 'ph.mpop.ipodlauncher.audio',
+      androidNotificationChannelName: 'RetroPod Audio',
+      androidNotificationOngoing: false,
+      androidStopForegroundOnPause: true,
+    );
+  } catch (_) {
+    // Keep app usable even if background audio init fails on device.
+  }
 
-  final prefs = await SharedPreferences.getInstance();
-  final settings = AppSettings(prefs);
-  runApp(RetroPodApp(settings: settings));
+  // Full-screen launcher experience: hide system status bar and navigation bar.
+  try {
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    await SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+    ]);
+  } catch (_) {}
+
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final settings = AppSettings(prefs);
+    runApp(RetroPodApp(settings: settings));
+  } catch (e) {
+    runApp(
+      MaterialApp(
+        home: Scaffold(
+          backgroundColor: const Color(0xFFB7C9A8),
+          body: Center(
+            child: Text('Startup error: $e', textAlign: TextAlign.center),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class RetroPodApp extends StatelessWidget {

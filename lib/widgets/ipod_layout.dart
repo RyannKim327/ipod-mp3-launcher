@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/settings/app_settings.dart';
 import '../models/menu_item.dart';
+import '../services/music_library.dart';
 import 'click_wheel.dart';
 import 'ipod_screen.dart';
 
@@ -41,6 +42,21 @@ class IpodLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = AppSettingsScope.of(context);
     final palette = settings.palette;
+    final music = MusicLibrary.instance;
+
+    // Global media controls: play/pause always controls music.
+    // Next/prev default to music controls, but screens can override (e.g. ebook paging).
+    void next() {
+      (onNext ?? music.next).call();
+    }
+
+    void prev() {
+      (onPrevious ?? music.previous).call();
+    }
+
+    void playPause() {
+      music.togglePlayPause();
+    }
 
     return Scaffold(
       backgroundColor: palette.deviceBody,
@@ -82,9 +98,9 @@ class IpodLayout extends StatelessWidget {
                             onRotate: onRotate,
                             onSelect: onSelect,
                             onMenu: onMenu,
-                            onNext: onNext,
-                            onPrevious: onPrevious,
-                            onPlayPause: onPlayPause,
+                            onNext: next,
+                            onPrevious: prev,
+                            onPlayPause: playPause,
                           );
                         },
                       ),

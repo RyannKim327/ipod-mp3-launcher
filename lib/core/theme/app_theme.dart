@@ -40,10 +40,10 @@ class AppPalette {
     screenText: Color(0xFF1F2A1C),
     screenHighlight: Color(0xFF2E3B2A),
     screenHighlightText: Color(0xFFDCE8D2),
-    wheelOuter: Color(0xFF2A2A2A),
-    wheelInner: Color(0xFF3A3A3A),
-    wheelIcon: Color(0xFFD0D0D0),
-    deviceBody: Color(0xFF1E1E1E),
+    wheelOuter: Color(0xFF1A1A1A),
+    wheelInner: Color(0xFF242424),
+    wheelIcon: Color(0xFFE0E0E0),
+    deviceBody: Color(0xFF0A0A0A),
     accent: Color(0xFF6A8F5A),
   );
 
@@ -64,10 +64,10 @@ class AppPalette {
     screenText: Color(0xFF141816),
     screenHighlight: Color(0xFF1E2A24),
     screenHighlightText: Color(0xFFDCE6E0),
-    wheelOuter: Color(0xFF2A2A2A),
-    wheelInner: Color(0xFF3A3A3A),
-    wheelIcon: Color(0xFFD0D0D0),
-    deviceBody: Color(0xFF1E1E1E),
+    wheelOuter: Color(0xFF141414),
+    wheelInner: Color(0xFF1E1E1E),
+    wheelIcon: Color(0xFFE0E0E0),
+    deviceBody: Color(0xFF050505),
     accent: Color(0xFF6E8F7A),
   );
 

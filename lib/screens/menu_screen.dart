@@ -85,9 +85,6 @@ class _MenuScreenState extends State<MenuScreen> {
       onRotate: _rotate,
       onSelect: _select,
       onMenu: _goBack,
-      onNext: () => _rotate(1),
-      onPrevious: () => _rotate(-1),
-      onPlayPause: _select,
     );
   }
 }
